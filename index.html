@@ -36,15 +36,9 @@
     const SKY_CLEAR = 0x1a2235;
 
     // ── Asset URLs (direct from sparkjs.dev CDN) ──
-    const FOOD_POOL = [
-      { url: "https://sparkjs.dev/assets/splats/food/burger-from-amboy.spz", scale: 1.8 },
-      { url: "https://sparkjs.dev/assets/splats/food/gyro.spz", scale: 1.8 },
-      { url: "https://sparkjs.dev/assets/splats/food/pad-thai.spz", scale: 1.8 },
-      { url: "https://sparkjs.dev/assets/splats/food/tomahawk-niku.spz", scale: 1.8 },
-      { url: "https://sparkjs.dev/assets/splats/food/steaksandwich-mels.spz", scale: 1.8 },
-      { url: "https://sparkjs.dev/assets/splats/food/primerib-tamos.spz", scale: 1.8 },
-      { url: "https://sparkjs.dev/assets/splats/food/branzino-amarin.spz", scale: 1.8 },
-      { url: "https://sparkjs.dev/assets/splats/food/double-Double-from-InNOut.spz", scale: 1.8 },
+    const SPLAT_DEFS = [
+      { url: "https://sparkjs.dev/assets/splats/penguin.spz", baseRotX: Math.PI, launchOffsetX: -0.6, scale: 1.0 },
+      { url: "https://sparkjs.dev/assets/splats/food/burger-from-amboy.spz", baseRotX: Math.PI, launchOffsetX: 0.6, scale: 1.8 },
     ];
 
     // ── Scene ──
@@ -206,25 +200,18 @@
       );
     }
 
-    // ── Preload all PackedSplats ──
-    const foodPacked = FOOD_POOL.map(f => new PackedSplats({ url: f.url }));
+    // ── Create a Fruit instance ──
+    async function createFruit(def) {
+      const packed = new PackedSplats({ url: def.url });
 
-    // ── Two launch slots (left / right) ──
-    const SLOT_DEFS = [
-      { launchOffsetX: -0.6 },
-      { launchOffsetX: 0.6 },
-    ];
-
-    async function createSlot(slotDef, startFoodIdx) {
-      const cutPlanePoint = dyno.dynoVec3(new THREE.Vector3());
-      const cutPlaneNormal = dyno.dynoVec3(new THREE.Vector3(1, 0, 0));
-
-      const packed = foodPacked[startFoodIdx];
       const whole = new SplatMesh({ packedSplats: packed });
       const halfA = new SplatMesh({ packedSplats: packed });
       const halfB = new SplatMesh({ packedSplats: packed });
 
       await Promise.all([whole.initialized, halfA.initialized, halfB.initialized]);
+
+      const cutPlanePoint = dyno.dynoVec3(new THREE.Vector3());
+      const cutPlaneNormal = dyno.dynoVec3(new THREE.Vector3(1, 0, 0));
 
       halfA.objectModifier = createHalfModifier(true, cutPlanePoint, cutPlaneNormal);
       halfA.updateGenerator();
@@ -234,12 +221,13 @@
       whole.visible = false;
       halfA.visible = false;
       halfB.visible = false;
+
       scene.add(whole);
       scene.add(halfA);
       scene.add(halfB);
 
       return {
-        slotDef,
+        def,
         whole, halfA, halfB,
         cutPlanePoint, cutPlaneNormal,
         state: STATE.HIDDEN,
@@ -249,42 +237,10 @@
         halfBVel: new THREE.Vector3(),
         tiltPhase: 0,
         tiltOmega: 0,
-        foodIdx: startFoodIdx,
       };
     }
 
-    const fruits = await Promise.all(SLOT_DEFS.map((sd, i) => createSlot(sd, i % FOOD_POOL.length)));
-
-    // Swap a slot's meshes to the next food in the pool
-    async function cycleFood(f) {
-      f.foodIdx = (f.foodIdx + 2) % FOOD_POOL.length;
-      const packed = foodPacked[f.foodIdx];
-
-      scene.remove(f.whole);
-      scene.remove(f.halfA);
-      scene.remove(f.halfB);
-      f.whole.dispose();
-      f.halfA.dispose();
-      f.halfB.dispose();
-
-      f.whole = new SplatMesh({ packedSplats: packed });
-      f.halfA = new SplatMesh({ packedSplats: packed });
-      f.halfB = new SplatMesh({ packedSplats: packed });
-
-      await Promise.all([f.whole.initialized, f.halfA.initialized, f.halfB.initialized]);
-
-      f.halfA.objectModifier = createHalfModifier(true, f.cutPlanePoint, f.cutPlaneNormal);
-      f.halfA.updateGenerator();
-      f.halfB.objectModifier = createHalfModifier(false, f.cutPlanePoint, f.cutPlaneNormal);
-      f.halfB.updateGenerator();
-
-      f.whole.visible = false;
-      f.halfA.visible = false;
-      f.halfB.visible = false;
-      scene.add(f.whole);
-      scene.add(f.halfA);
-      scene.add(f.halfB);
-    }
+    const fruits = await Promise.all(SPLAT_DEFS.map(d => createFruit(d)));
 
     // ── Spark / fire particles ──
     const sparkPos = new Float32Array(SPARK_POOL_SIZE * 3);
@@ -513,14 +469,13 @@
 
     // ── Launch ──
     function launchFruit(f) {
-      const ox = f.slotDef.launchOffsetX;
-      const vx = ox + (Math.random() - 0.5) * LAUNCH_VX_RANGE * 0.4;
+      const vx = f.def.launchOffsetX + (Math.random() - 0.5) * LAUNCH_VX_RANGE * 0.4;
       const vy = LAUNCH_VY_MIN + Math.random() * LAUNCH_VY_RANGE;
       f.vel.set(vx, vy, 0);
 
-      const s = FOOD_POOL[f.foodIdx].scale;
-      f.whole.position.set(ox + (Math.random() - 0.5) * 0.5, OFFSCREEN_Y, 0);
-      f.whole.rotation.set(Math.PI, 0, 0);
+      const s = f.def.scale;
+      f.whole.position.set(f.def.launchOffsetX + (Math.random() - 0.5) * 0.5, OFFSCREEN_Y, 0);
+      f.whole.rotation.set(f.def.baseRotX, 0, 0);
       f.whole.scale.set(s, s, s);
       f.tiltPhase = Math.random() * Math.PI * 2;
       f.tiltOmega = (Math.random() > 0.5 ? 1 : -1) * (TILT_OMEGA_MIN + Math.random() * TILT_OMEGA_RANGE);
@@ -550,7 +505,7 @@
       f.cutPlanePoint.value.copy(localPoint);
       f.cutPlaneNormal.value.copy(localNormal);
 
-      const s = FOOD_POOL[f.foodIdx].scale;
+      const s = f.def.scale;
       f.halfA.position.copy(f.whole.position);
       f.halfA.rotation.copy(f.whole.rotation);
       f.halfA.scale.set(s, s, s);
@@ -658,19 +613,10 @@
       for (let i = 0; i < fruits.length; i++) {
         const f = fruits[i];
 
-        if (f.state === STATE.HIDDEN && !f.cycling) {
+        if (f.state === STATE.HIDDEN) {
           f.respawnTimer -= dt;
           if (f.respawnTimer <= 0) {
-            if (f.hasLaunched) {
-              f.cycling = true;
-              cycleFood(f).then(() => {
-                f.cycling = false;
-                launchFruit(f);
-              });
-            } else {
-              f.hasLaunched = true;
-              launchFruit(f);
-            }
+            launchFruit(f);
           }
         }
 
@@ -679,7 +625,7 @@
           f.whole.position.addScaledVector(f.vel, dt);
           f.tiltPhase += f.tiltOmega * dt;
           const rollZ = MAX_ROLL_RAD * Math.sin(f.tiltPhase);
-          f.whole.rotation.set(Math.PI, 0, rollZ);
+          f.whole.rotation.set(f.def.baseRotX, 0, rollZ);
           f.whole.updateVersion();
 
           if (f.whole.position.y < OFFSCREEN_Y) {
@@ -698,8 +644,8 @@
 
           f.tiltPhase += f.tiltOmega * dt;
           const rollZ = MAX_ROLL_RAD * Math.sin(f.tiltPhase);
-          f.halfA.rotation.set(Math.PI, 0, rollZ);
-          f.halfB.rotation.set(Math.PI, 0, rollZ);
+          f.halfA.rotation.set(f.def.baseRotX, 0, rollZ);
+          f.halfB.rotation.set(f.def.baseRotX, 0, rollZ);
           f.halfA.updateVersion();
           f.halfB.updateVersion();
 
